@@ -1,0 +1,1080 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Baltic Dark Vessel Watch</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
+<style>
+:root{
+  /* layout: full-bleed globe/SAR canvas on the left, 360px operations panel on the right (stacked on phones) */
+  --bg:#05080f; --panel:#0b1220; --panel2:#101a2e; --line:#223250; --text:#dde6f6; --muted:#8798b8;
+  --ais:#38d3c0; --amber:#f5b53d; --dark:#ff5b3a; --spoof:#b98bff;
+  --serif:"Instrument Serif",Georgia,serif; --sans:"IBM Plex Sans",system-ui,sans-serif; --mono:"IBM Plex Mono",ui-monospace,monospace;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--text);font-family:var(--sans);font-size:14px;line-height:1.45}
+button{font:inherit;color:inherit}
+.app{display:grid;grid-template-columns:minmax(0,1fr) 372px;height:100%}
+.stage{position:relative;min-height:0;overflow:hidden;background:#04070d}
+#map{position:absolute;inset:0;display:block;touch-action:none;cursor:default}
+.brand{position:absolute;top:16px;left:20px;pointer-events:none;max-width:70%}
+.eyebrow{font:500 10.5px/1 var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+.brand h1{margin:6px 0 0;font:italic 400 clamp(34px,5vw,54px)/.95 var(--serif);letter-spacing:-.01em}
+.brand p{margin:6px 0 0;color:var(--muted);font-size:13px}
+.hint{position:absolute;left:20px;bottom:16px;right:20px;font:400 12px/1.4 var(--mono);color:#9fb0cf;pointer-events:none;text-shadow:0 1px 6px #000}
+.clock{position:absolute;top:18px;right:18px;font:500 11px/1.3 var(--mono);color:var(--muted);text-align:right;pointer-events:none;letter-spacing:.04em}
+.clock b{color:var(--text);font-weight:500}
+.tip{position:absolute;pointer-events:none;background:rgba(8,13,24,.94);border:1px solid var(--line);border-radius:6px;padding:6px 9px;font:400 11.5px/1.35 var(--mono);white-space:nowrap;z-index:5;transform:translate(12px,12px)}
+.tip b{font-weight:500}
+.panel{background:var(--panel);border-left:1px solid var(--line);overflow-y:auto;padding:18px 18px 28px;display:flex;flex-direction:column;gap:16px;min-height:0}
+.steps{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(5,1fr);gap:4px;counter-reset:s}
+.steps li{counter-increment:s;font:500 10px/1.2 var(--mono);letter-spacing:.04em;text-transform:uppercase;color:#5d6e8e;border-top:2px solid #1b2943;padding-top:6px}
+.steps li::before{content:counter(s) " ";color:inherit}
+.steps li.done{color:var(--muted);border-color:#3a557f}
+.steps li.cur{color:var(--text);border-color:var(--ais)}
+.card{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:14px}
+.card h2{margin:0 0 4px;font:400 26px/1.05 var(--serif)}
+.card p{margin:0 0 12px;color:#b3c0d9}
+.row-btns{display:flex;gap:8px;flex-wrap:wrap}
+.btn{border:1px solid var(--line);background:#16233d;border-radius:8px;padding:9px 13px;cursor:pointer;font-weight:500;min-height:38px}
+.btn:hover{background:#1c2d4d}
+.btn:focus-visible,.chip:focus-visible,.list button:focus-visible,.seg button:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--ais);outline-offset:2px}
+.btn.primary{background:var(--ais);color:#04201c;border-color:var(--ais)}
+.btn.primary:hover{background:#5fe3d3}
+.btn[disabled]{opacity:.45;cursor:not-allowed}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{border:1px solid var(--line);background:transparent;border-radius:999px;padding:5px 11px;font:500 11.5px var(--mono);color:var(--muted);cursor:pointer}
+.chip[aria-pressed=true]{color:var(--text);border-color:var(--ais);background:rgba(56,211,192,.1)}
+.sec-t{font:500 10.5px/1 var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--muted);margin:0 0 8px}
+.layers{display:grid;grid-template-columns:1fr 1fr;gap:6px 12px}
+.layers label{display:flex;align-items:center;gap:7px;font-size:12.5px;color:#c4cfe4;cursor:pointer}
+.layers input[type=range]{width:100%;accent-color:var(--ais)}
+.layers .wide{grid-column:1/-1;display:grid;grid-template-columns:auto 1fr;gap:10px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.stat{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px 9px}
+.stat b{display:block;font:500 22px/1.1 var(--mono);font-variant-numeric:tabular-nums}
+.stat span{font-size:10.5px;color:var(--muted);line-height:1.2;display:block;margin-top:2px}
+.stat.dk b{color:var(--dark)}.stat.ok b{color:var(--ais)}.stat.am b{color:var(--amber)}.stat.sp b{color:var(--spoof)}
+.legend{display:grid;gap:6px;font-size:12.5px;color:#c4cfe4}
+.legend div{display:flex;align-items:center;gap:9px}
+.legend svg{flex:none}
+.seg{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;margin-bottom:8px}
+.seg button{flex:1;background:transparent;border:0;border-right:1px solid var(--line);padding:7px 4px;font:500 11.5px var(--mono);color:var(--muted);cursor:pointer}
+.seg button:last-child{border-right:0}
+.seg button[aria-selected=true]{background:#16233d;color:var(--text)}
+.list{display:grid;gap:4px;max-height:260px;overflow-y:auto}
+.list button{display:grid;grid-template-columns:38px 54px 1fr;gap:8px;align-items:center;text-align:left;background:transparent;border:1px solid transparent;border-radius:7px;padding:6px 8px;cursor:pointer}
+.list button:hover{background:#121d33}
+.list button[aria-current=true]{border-color:var(--ais);background:#121d33}
+.badge{font:500 12px var(--mono);text-align:center;border-radius:5px;padding:3px 0;background:#1a2640}
+.badge.hi{background:rgba(255,91,58,.18);color:#ff8a70}.badge.md{background:rgba(245,181,61,.16);color:var(--amber)}.badge.lo{background:#1a2640;color:var(--muted)}
+.badge.am{background:rgba(245,181,61,.16);color:var(--amber)}.badge.sp{background:rgba(185,139,255,.16);color:var(--spoof)}
+.list .id{font:500 12px var(--mono)}
+.list .meta{font-size:12px;color:#aebbd3;line-height:1.25}
+.empty{color:var(--muted);font-size:12.5px;padding:6px 2px}
+.detail{display:grid;grid-template-columns:132px 1fr;gap:12px;align-items:start}
+.detail canvas{width:132px;height:132px;image-rendering:pixelated;border:1px solid var(--line);border-radius:6px;background:#000}
+.detail .cap{font:400 10px/1.3 var(--mono);color:var(--muted);margin-top:4px}
+.detail h3{margin:0 0 6px;font:400 22px/1 var(--serif)}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;font-size:12px}
+.kv dt{color:var(--muted)}.kv dd{margin:0;font-family:var(--mono);font-size:11.5px;text-align:right}
+.reasons{margin:10px 0 0;padding-left:16px;color:#c4cfe4;font-size:12.5px}
+.reasons li{margin:2px 0}
+.pill{display:inline-block;font:500 10.5px var(--mono);letter-spacing:.05em;text-transform:uppercase;border-radius:999px;padding:2px 8px;border:1px solid currentColor}
+details{border-top:1px solid var(--line);padding-top:12px}
+summary{cursor:pointer;font-weight:500}
+details ol{padding-left:18px;margin:10px 0 0;color:#b3c0d9;font-size:12.5px}
+details li{margin:0 0 8px}
+details a{color:var(--ais)}
+.note{font-size:11.5px;color:var(--muted)}
+@media (max-width:880px){
+  .app{grid-template-columns:1fr;grid-template-rows:minmax(300px,54%) minmax(0,1fr)}
+  .panel{border-left:0;border-top:1px solid var(--line)}
+  .brand h1{font-size:34px}.brand p{display:none}
+  .clock{display:none}
+  .brand{top:10px;left:14px;max-width:90%}.eyebrow{font-size:9px;letter-spacing:.1em}.brand h1{font-size:28px;margin-top:4px}
+  .hint{left:14px;right:14px;bottom:8px;font-size:10.5px}
+}
+@media (prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<div class="app">
+  <main class="stage" id="stage">
+    <canvas id="map" aria-label="Interactive globe and radar map of the Baltic Sea"></canvas>
+    <header class="brand">
+      <div class="eyebrow">Synthetic exercise · Sentinel-1 × AIS</div>
+      <h1>Dark water</h1>
+      <p>Baltic Sea dark-vessel watch</p>
+    </header>
+    <div class="clock" id="clock"></div>
+    <div class="hint" id="hint"></div>
+    <div class="tip" id="tip" hidden></div>
+  </main>
+  <aside class="panel" id="panel">
+    <ol class="steps" id="steps" aria-label="Workflow">
+      <li>Region</li><li>SAR scene</li><li>Detect</li><li>Match AIS</li><li>Triage</li>
+    </ol>
+
+    <section class="card" aria-live="polite">
+      <h2 id="stTitle"></h2>
+      <p id="stText"></p>
+      <div class="row-btns">
+        <button class="btn primary" id="act" type="button"></button>
+        <button class="btn" id="back" type="button" hidden>Back to globe</button>
+        <button class="btn" id="reroll" type="button" hidden>New scenario</button>
+      </div>
+    </section>
+
+    <section id="areaSec" hidden>
+      <h3 class="sec-t">Sea area</h3>
+      <div class="chips" id="areas">
+        <button class="chip" type="button" data-a="overview" aria-pressed="true">Baltic overview</button>
+        <button class="chip" type="button" data-a="gof" aria-pressed="false">Gulf of Finland</button>
+        <button class="chip" type="button" data-a="south" aria-pressed="false">Southern Baltic</button>
+        <button class="chip" type="button" data-a="bothnia" aria-pressed="false">Gulf of Bothnia</button>
+      </div>
+    </section>
+
+    <section id="layerSec" hidden>
+      <h3 class="sec-t">Layers</h3>
+      <div class="layers">
+        <label><input type="checkbox" id="lCables" checked> Subsea cables</label>
+        <label><input type="checkbox" id="lDens" checked> Traffic density</label>
+        <label><input type="checkbox" id="lAisOnly" checked> AIS-only ships</label>
+        <label><input type="checkbox" id="lTruth"> Ground truth</label>
+        <div class="wide"><span>Radar</span><input type="range" id="lSar" min="0" max="100" value="100" aria-label="Radar layer opacity"></div>
+      </div>
+    </section>
+
+    <section id="statSec" hidden>
+      <h3 class="sec-t">Scene summary</h3>
+      <div class="stats" id="stats"></div>
+      <p class="note" id="truthNote" style="margin:8px 0 0" hidden></p>
+    </section>
+
+    <section id="listSec" hidden>
+      <h3 class="sec-t">Triage queue</h3>
+      <div class="seg" role="tablist" id="tabs">
+        <button type="button" role="tab" data-t="dark" aria-selected="true">Dark</button>
+        <button type="button" role="tab" data-t="gap" aria-selected="false">AIS gap</button>
+        <button type="button" role="tab" data-t="ghost" aria-selected="false">Phantom</button>
+      </div>
+      <div class="list" id="list"></div>
+    </section>
+
+    <section class="card" id="detailSec" hidden>
+      <div class="detail">
+        <div><canvas id="chip" width="44" height="44" aria-label="Radar image chip of the selected target"></canvas><div class="cap" id="chipCap"></div></div>
+        <div><h3 id="dTitle"></h3><div id="dPill"></div><dl class="kv" id="dKv"></dl></div>
+      </div>
+      <ul class="reasons" id="dWhy"></ul>
+    </section>
+
+    <section>
+      <h3 class="sec-t">Legend</h3>
+      <div class="legend">
+        <div><svg width="18" height="18"><circle cx="9" cy="9" r="6" fill="none" stroke="#38d3c0" stroke-width="1.6"/></svg>Radar target matched to an AIS track</div>
+        <div><svg width="18" height="18"><circle cx="9" cy="9" r="6" fill="none" stroke="#f5b53d" stroke-width="1.6"/><circle cx="9" cy="9" r="8.2" fill="none" stroke="#f5b53d" stroke-dasharray="2 2" opacity=".6"/></svg>Re-identified after an AIS silence</div>
+        <div><svg width="18" height="18"><path d="M9 2 16 9 9 16 2 9Z" fill="#ff5b3a"/></svg>Dark candidate: radar target, no AIS</div>
+        <div><svg width="18" height="18"><path d="M15 9 4 3.5 6.5 9 4 14.5Z" fill="none" stroke="#b98bff" stroke-width="1.5"/></svg>Phantom AIS: reported, no radar return</div>
+        <div><svg width="18" height="18"><path d="M14 9 5 4.5 7 9 5 13.5Z" fill="none" stroke="#7d8ba6" stroke-width="1.2"/></svg>AIS only: outside swath or too small</div>
+      </div>
+    </section>
+
+    <details>
+      <summary>How this maps to real data</summary>
+      <ol>
+        <li>Everything on this page is synthetic. Ship names, MMSIs and incidents are invented. Cable routes and wind farms are approximate.</li>
+        <li><b>Scene:</b> search Sentinel-1 IW GRD products over the Baltic through the <a href="https://documentation.dataspace.copernicus.eu/APIs/newSTACcatalogue.html" target="_blank" rel="noopener">Copernicus Data Space STAC</a> or the <a href="https://registry.opendata.aws/sentinel-1" target="_blank" rel="noopener">AWS open data copy</a>. One swath is 250 km wide, so covering the whole sea takes several passes. The demo mosaics four of them into one instant.</li>
+        <li><b>Detect:</b> mask land, then run a constant false alarm rate (CFAR) detector on the calibrated VV or VH image. Drop hits that match a known fixed structure.</li>
+        <li><b>AIS:</b> terrestrial feeds such as <a href="https://www.digitraffic.fi/en/marine-traffic/ais" target="_blank" rel="noopener">Fintraffic Digitraffic</a> (Finland and nearby waters), <a href="https://github.com/aisstream" target="_blank" rel="noopener">aisstream.io</a> (global websocket) and the <a href="https://www.kystverket.no/en/sea-transport-and-ports/ais/access-to-ais-data/" target="_blank" rel="noopener">Norwegian open feed</a>. HELCOM holds the regional history.</li>
+        <li><b>Fuse:</b> project each track to the acquisition time, correct the azimuth shift that a moving ship shows in SAR, and match by distance and length. Unmatched radar targets are dark candidates. AIS tracks that should be visible but are not are phantom candidates.</li>
+      </ol>
+    </details>
+  </aside>
+</div>
+
+<script>
+(() => {
+'use strict';
+const $ = s => document.querySelector(s);
+const rad = Math.PI / 180;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const lerp = (a, b, t) => a + (b - a) * t;
+const ease = t => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+const RM = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+
+/* ---------- palette (mirrors the CSS tokens) ---------- */
+const C = {ais:'#38d3c0', amber:'#f5b53d', dark:'#ff5b3a', spoof:'#b98bff', gray:'#7d8ba6', text:'#dde6f6', muted:'#8798b8'};
+
+/* ---------- geometry helpers ---------- */
+const KM_LON = 111.32, KM_LAT = 110.57;
+const toKm = (lon, lat, ref) => [(lon - ref[0]) * KM_LON * Math.cos(lat * rad), (lat - ref[1]) * KM_LAT];
+const fromKm = (x, y, ref) => { const lat = ref[1] + y / KM_LAT; return [ref[0] + x / (KM_LON * Math.cos(lat * rad)), lat]; };
+function distKm(a, b){ const [x, y] = toKm(b[0], b[1], a); const m = Math.cos(((a[1] + b[1]) / 2) * rad) / Math.cos(b[1] * rad); return Math.hypot(x * m, y); }
+const dr = (lon, lat, cog, km) => fromKm(Math.sin(cog * rad) * km, Math.cos(cog * rad) * km, [lon, lat]);
+function bearing(a, b){ const [x, y] = toKm(b[0], b[1], a); return (Math.atan2(x, y) / rad + 360) % 360; }
+function distToPolyKm(p, poly){
+  let best = 1e9;
+  for (let i = 0; i < poly.length - 1; i++){
+    const a = toKm(poly[i][0], poly[i][1], p), b = toKm(poly[i+1][0], poly[i+1][1], p);
+    const dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx*dx + dy*dy || 1e-9;
+    const t = clamp(-(a[0]*dx + a[1]*dy) / L2, 0, 1);
+    best = Math.min(best, Math.hypot(a[0] + t*dx, a[1] + t*dy));
+  }
+  return best;
+}
+
+/* ---------- Sentinel-1 swaths (four IW passes, mosaicked for the demo) ---------- */
+const TRACK = 192, HALF = 125, SMAX = 700;
+const trkE = Math.sin(TRACK*rad), trkN = Math.cos(TRACK*rad);
+const rgtE = Math.sin((TRACK+90)*rad), rgtN = Math.cos((TRACK+90)*rad);
+const STRIPS = [14.9, 18.9, 22.9, 26.9].map((lon, i) => ({i, ref:[lon, 58.5]}));
+const stripPt = (st, s, c) => fromKm(s*trkE + c*rgtE, s*trkN + c*rgtN, st.ref);
+function inStrip(lon, lat){
+  for (const st of STRIPS){
+    const [x, y] = toKm(lon, lat, st.ref);
+    const s = x*trkE + y*trkN, c = x*rgtE + y*rgtN;
+    if (Math.abs(c) <= HALF && Math.abs(s) <= SMAX) return st.i;
+  }
+  return -1;
+}
+const AZ_SHIFT_S = 113; // R/V for Sentinel-1 IW, seconds
+function azShift(lon, lat, sog, cog){
+  const vr = sog * 0.5144 * (Math.sin(cog*rad)*rgtE + Math.cos(cog*rad)*rgtN);
+  const km = AZ_SHIFT_S * vr / 1000;
+  return fromKm(km*trkE, km*trkN, [lon, lat]);
+}
+
+/* ---------- static geography (approximate, for illustration) ---------- */
+const LANES = {
+  gof:[[22.6,59.45],[23.8,59.62],[25.2,59.78],[26.8,59.93],[28.2,59.98],[29.4,60.05]],
+  spine:[[10.95,55.35],[11.2,54.62],[12.4,54.75],[13.5,55.1],[14.9,55.6],[16.9,56.4],[17.6,57.0],[17.7,57.8],[18.4,58.6],[19.6,59.2],[21.2,59.35],[22.6,59.45]],
+  east:[[19.5,56.0],[20.0,57.0],[20.5,58.0],[21.6,59.0],[22.6,59.45]],
+  riga:[[20.9,57.6],[21.9,57.78],[22.9,57.5],[23.7,57.2]],
+  both:[[19.4,59.7],[19.0,60.3],[19.8,61.1],[20.4,62.0],[21.0,62.9]],
+  gdansk:[[18.8,54.5],[18.7,55.2],[17.9,56.0],[16.9,56.4]],
+  klaip:[[20.9,55.9],[19.5,56.3],[17.9,56.8]],
+  helTal:[[24.96,60.15],[24.78,59.46]],
+  stoHel:[[18.9,59.45],[20.4,59.75],[22.5,59.55],[24.0,59.8],[24.95,60.1]]
+};
+const CABLES = [
+  {n:'Estlink', p:[[24.60,59.47],[24.66,59.8],[24.72,60.12]]},
+  {n:'Balticconnector', p:[[23.98,60.03],[24.04,59.7],[24.10,59.35]]},
+  {n:'C-Lion1', p:[[24.9,60.1],[23.2,59.6],[21.0,59.2],[19.9,58.6],[19.9,57.0],[18.0,55.6],[16.0,55.0],[14.0,54.7],[12.2,54.2]]},
+  {n:'NordBalt', p:[[21.05,55.72],[19.0,55.8],[17.2,55.75],[15.6,55.95],[14.85,56.12]]}
+];
+const FARMS = [
+  {n:'Kriegers Flak', lon:12.9, lat:54.95}, {n:'Arkona', lon:14.1, lat:54.8}, {n:'Polish coast', lon:18.0, lat:55.05}
+];
+const PLATFORM = {n:'Oil platform', lon:18.9, lat:55.55};
+const AREAS = {
+  overview:{lon:20.3, lat:58.3, sc:3500},
+  gof:{lon:25.6, lat:59.95, sc:9500},
+  south:{lon:15.4, lat:55.7, sc:6800},
+  bothnia:{lon:20.6, lat:61.7, sc:6200}
+};
+const LABELS = [
+  ['SWEDEN',15.6,59.7],['FINLAND',26.5,62.4],['ESTONIA',25.7,58.75],['LATVIA',25.2,57.0],['LITHUANIA',23.9,55.35],
+  ['POLAND',18.3,53.9],['GERMANY',11.0,53.9],['DENMARK',9.7,55.8],['RUSSIA',30.8,59.2]
+];
+const SEAS = [
+  ['Gulf of Finland',26.3,60.0],['Gulf of Bothnia',20.9,62.3],['Baltic Proper',20.9,56.8],['Gulf of Riga',23.6,57.55],['Åland Sea',19.3,59.95]
+];
+const ISLES = [['Gotland',18.55,57.5],['Öland',16.65,56.8],['Bornholm',14.95,55.15],['Saaremaa',22.6,58.4],['Åland',20.0,60.3]];
+const AOIS = [
+  {n:'Baltic Sea', lon:20.3, lat:58.9, live:true},
+  {n:'Strait of Hormuz', lon:56.3, lat:26.5}, {n:'Gulf of Guinea', lon:3.0, lat:2.5}, {n:'Black Sea', lon:34.0, lat:43.4}
+];
+
+/* ---------- land mask for validating synthetic positions ---------- */
+let land110 = null, land50 = null, maskData = null;
+const MASK = {lon0:5, lon1:36, lat0:52, lat1:66, ppd:25};
+function buildMask(){
+  const w = (MASK.lon1 - MASK.lon0) * MASK.ppd, h = (MASK.lat1 - MASK.lat0) * MASK.ppd;
+  const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+  const c = cv.getContext('2d', {willReadFrequently:true});
+  const pr = d3.geoEquirectangular().scale(MASK.ppd * 180 / Math.PI).translate([-MASK.lon0 * MASK.ppd, MASK.lat1 * MASK.ppd]).rotate([0,0]);
+  c.fillStyle = '#fff'; c.beginPath(); d3.geoPath(pr, c)(land50); c.fill();
+  maskData = c.getImageData(0, 0, w, h).data; MASK.w = w; MASK.h = h;
+}
+function isLand(lon, lat){
+  const x = Math.floor((lon - MASK.lon0) * MASK.ppd), y = Math.floor((MASK.lat1 - lat) * MASK.ppd);
+  if (x < 0 || y < 0 || x >= MASK.w || y >= MASK.h) return false;
+  return maskData[(y * MASK.w + x) * 4 + 3] > 100;
+}
+const wet = (lon, lat) => !isLand(lon, lat) && !isLand(lon + .03, lat) && !isLand(lon - .03, lat) && !isLand(lon, lat + .02) && !isLand(lon, lat - .02);
+
+/* ---------- scenario generator ---------- */
+const MID = {FI:230,EE:276,SE:265,DK:219,DE:211,PL:261,LT:277,LV:275,MT:248,PA:352,LR:636,MH:538,CY:209,NO:257};
+const BALT = ['FI','EE','SE','DK','DE','PL','LT','LV'], OPEN = ['MT','PA','LR','MH','CY','NO'];
+const PRE = ['Nordic','Baltic','Aurora','Saga','Vega','Fjord','Amber','Kalev','Tern','Sirius','Merit','Halla','Orion','Linna','Vesta','Aava','Lumi','Selma','Brage','Mira','Ostra','Kaja','Rhea','Stella'];
+const SUF = ['Star','Trader','Carrier','Spirit','Bay','Wind','Pearl','Express','Falcon','Stream','Horizon','Arrow','Voyager','Anchor','Crown','Bridge'];
+const PORTS = ['Tallinn','Helsinki','Kotka','Gdańsk','Klaipėda','Ventspils','Riga','Rostock','Gothenburg','Stockholm','Turku','Luleå','Ust-Luga','Primorsk','Gdynia','Aarhus','Hamina','Oulu'];
+const TYPES = {
+  Cargo:{L:[85,190],v:[9,13]}, Tanker:{L:[110,250],v:[8.5,13]}, Container:{L:[140,300],v:[11,17]},
+  Passenger:{L:[130,230],v:[16,23]}, Fishing:{L:[18,40],v:[0,5]}, Tug:{L:[24,45],v:[5,9]}
+};
+const MIX = {
+  gof:{Cargo:.34,Tanker:.34,Container:.2,Tug:.04,Passenger:.08}, spine:{Cargo:.36,Tanker:.26,Container:.28,Passenger:.1},
+  east:{Cargo:.4,Tanker:.4,Container:.2}, riga:{Cargo:.6,Tanker:.2,Tug:.2}, both:{Cargo:.55,Tanker:.25,Container:.2},
+  gdansk:{Cargo:.4,Container:.4,Tanker:.2}, klaip:{Cargo:.5,Tanker:.3,Container:.2}, helTal:{Passenger:1}, stoHel:{Passenger:1}
+};
+const COUNTS = {gof:26,spine:30,east:11,riga:4,both:8,gdansk:9,klaip:5,helTal:5,stoHel:4};
+
+function genScenario(seed){
+  const R = mulberry32(seed), U = (a, b) => a + (b - a) * R(), pick = a => a[Math.floor(R() * a.length)];
+  const N = () => { let u = 0; for (let i = 0; i < 6; i++) u += R(); return (u - 3) / 1.0; }; // ~N(0,~0.7)
+  const wpick = m => { let r = R() * Object.values(m).reduce((a, b) => a + b, 0); for (const k in m){ r -= m[k]; if (r <= 0) return k; } return Object.keys(m)[0]; };
+  const vessels = [], aisList = [], used = new Set();
+  let nv = 0;
+  const mkName = () => { let n; do { n = (pick(PRE) + ' ' + pick(SUF)).toUpperCase(); } while (used.has(n)); used.add(n); return n; };
+  const mkMmsi = f => String(MID[f]) + String(Math.floor(U(100000, 999999)));
+
+  function onLane(key, split){
+    const pts = LANES[key]; const seg = [];
+    let tot = 0;
+    for (let i = 0; i < pts.length - 1; i++){ const d = distKm(pts[i], pts[i+1]); seg.push(d); tot += d; }
+    for (let tries = 0; tries < 60; tries++){
+      let r = R() * tot, i = 0; while (r > seg[i] && i < seg.length - 1){ r -= seg[i]; i++; }
+      const t = r / seg[i], a = pts[i], b = pts[i+1];
+      let lon = lerp(a[0], b[0], t), lat = lerp(a[1], b[1], t);
+      const brg = bearing(a, b), fwd = R() < .5, dir = fwd ? brg : (brg + 180) % 360;
+      const off = (split ? 1.0 + R() * 1.2 : 0) + Math.abs(N()) * .5;
+      const side = (dir + 90) * rad;
+      [lon, lat] = fromKm(Math.sin(side) * off, Math.cos(side) * off, [lon, lat]);
+      if (wet(lon, lat)) return {lon, lat, cog:(dir + N() * 2 + 360) % 360};
+    }
+    return null;
+  }
+  function addVessel(o){
+    const v = Object.assign({id:'V' + (++nv), kind:'coop', small:false}, o);
+    vessels.push(v); return v;
+  }
+  function addAisFor(v, kind, extra){
+    const flag = v.flag || (R() < .55 ? pick(BALT) : pick(OPEN));
+    v.flag = flag;
+    const a = Object.assign({mmsi:mkMmsi(flag), name:v.name || mkName(), flag, type:v.type, L:v.L, sog:v.sog, cog:v.cog,
+      dest:pick(PORTS), kind, truth:v, status:v.sog < .4 ? 'At anchor' : (v.type === 'Fishing' ? 'Engaged in fishing' : 'Under way using engine')}, extra);
+    v.name = a.name; v.ais = a; aisList.push(a); return a;
+  }
+  function coopAt(type, lon, lat, cog, L, sog, flag){
+    const v = addVessel({type, L, sog, cog, lon, lat, flag, kind:'coop'});
+    const age = U(4, 110), back = dr(lon, lat, (cog + 180) % 360, sog * .5144 * age / 1000);
+    const a = addAisFor(v, 'normal', {age, lon:back[0] + N() * 1e-4, lat:back[1] + N() * 6e-5});
+    return v;
+  }
+
+  // regular traffic
+  for (const key in COUNTS){
+    for (let i = 0; i < COUNTS[key]; i++){
+      const p = onLane(key, key === 'gof' || key === 'spine' || key === 'east'); if (!p) continue;
+      const type = wpick(MIX[key]), T = TYPES[type];
+      coopAt(type, p.lon, p.lat, p.cog, Math.round(U(T.L[0], T.L[1])), +U(T.v[0], T.v[1]).toFixed(1));
+    }
+  }
+  // anchorage east of Gotland's southern tip
+  for (let i = 0; i < 8; i++){
+    for (let t = 0; t < 30; t++){
+      const lon = 19.05 + N() * .09, lat = 56.28 + N() * .05;
+      if (!wet(lon, lat)) continue;
+      const type = pick(['Tanker','Tanker','Cargo']), T = TYPES[type];
+      coopAt(type, lon, lat, U(0, 360), Math.round(U(T.L[0], T.L[1])), 0); break;
+    }
+  }
+  // fishing grounds
+  for (let i = 0; i < 14; i++){
+    for (let t = 0; t < 30; t++){
+      const lon = pick([19.2, 20.6]) + N() * .35, lat = (pick([55.05, 55.45])) + N() * .15;
+      if (!wet(lon, lat)) continue;
+      const L = Math.round(U(18, 38));
+      const v = addVessel({type:'Fishing', L, sog:+U(0, 4.5).toFixed(1), cog:U(0, 360), lon, lat, kind:'coop'});
+      if (R() < .75){ const age = U(10, 180), back = dr(lon, lat, (v.cog + 180) % 360, v.sog * .5144 * age / 1000); addAisFor(v, 'normal', {age, lon:back[0], lat:back[1]}); }
+      else { v.kind = 'dark'; v.small = true; }
+      break;
+    }
+  }
+  // AIS-silent re-identification cases (last report hours ago)
+  const GAPS = [
+    ['Tanker',26.0,59.86,92,10.5,175],['Container',18.2,58.15,15,12.0,155],['Cargo',14.4,55.45,60,9.5,125]
+  ];
+  for (const [type, lon, lat, cog, sog, L] of GAPS){
+    const v = addVessel({type, L, sog, cog, lon, lat, kind:'gap'});
+    const age = U(1.3, 3.4) * 3600;
+    // last known track, from a slightly different course and speed
+    const ghostCog = (cog + U(-9, 9) + 360) % 360, ghostSog = sog * U(.9, 1.1);
+    const back = dr(lon, lat, (ghostCog + 180) % 360, ghostSog * .5144 * age / 1000);
+    addAisFor(v, 'gap', {age, lon:back[0], lat:back[1], sog:ghostSog, cog:ghostCog});
+  }
+  // dark vessels (no AIS at all)
+  const DARK = [
+    ['Tanker', 24.06, 59.69, 0, .3, 186, 'loiter'], ['Cargo', 27.4, 59.95, 85, 11, 142], ['Tanker', 17.7, 57.35, 18, 12.5, 212],
+    ['Tanker', 19.3, 56.2, 140, 0, 172, 'sts'], ['Tanker', 19.31, 56.165, 320, 0, 151, 'sts'],
+    ['Tanker', 22.2, 59.5, 255, 13, 196, 'spoof'], ['Cargo', 16.4, 56.7, 40, 9, 118, 'spoof'],
+    ['Cargo', 13.6, 55.2, 70, 8, 96], ['Cargo', 20.6, 61.6, 10, 9, 131], ['Tug', 21.0, 59.9, 90, 6, 27], ['Tug', 16.8, 56.2, 200, 5, 29]
+  ];
+  const ghosts = [];
+  for (const [type, lon, lat, cog, sog, L, tag] of DARK){
+    const v = addVessel({type, L, sog, cog, lon, lat, kind:'dark', tag, small:L < 50});
+    if (tag === 'spoof'){
+      for (let t = 0; t < 80; t++){
+        const d = U(19, 38), b = U(0, 360), g = dr(lon, lat, b, d);
+        if (!wet(g[0], g[1]) || inStrip(g[0], g[1]) < 0) continue;
+        const flag = pick(OPEN);
+        const a = {mmsi:mkMmsi(flag), name:mkName(), flag, type, L:L + Math.round(N() * 6), sog, cog, lon:g[0], lat:g[1], age:U(15, 70), dest:pick(PORTS), kind:'ghost', truth:null, status:'Under way using engine', spoofOf:v};
+        aisList.push(a); ghosts.push(a); break;
+      }
+    }
+  }
+
+  // fixed structures
+  const structs = [];
+  for (const f of FARMS){
+    const rows = 4, cols = 5, sp = .016;
+    for (let i = 0; i < rows; i++) for (let j = 0; j < cols; j++){
+      structs.push({lon:f.lon + (j - 2) * sp * 1.6, lat:f.lat + (i - 1.5) * sp, n:f.n + ' wind farm'});
+    }
+  }
+  structs.push({lon:PLATFORM.lon, lat:PLATFORM.lat, n:PLATFORM.n});
+
+  /* --- radar detections --- */
+  const dets = []; let nd = 0;
+  const mkDet = o => { const d = Object.assign({k:++nd, cls:'', ais:null, link:null, reasons:[], risk:0, rv:0, rd:0}, o); dets.push(d); return d; };
+  for (const v of vessels){
+    if (inStrip(v.lon, v.lat) < 0) continue;
+    const p = v.L >= 80 ? 1 : clamp((v.L - 22) / 58, 0, 1);
+    if (R() > p) continue;
+    const sh = azShift(v.lon, v.lat, v.sog, v.cog);
+    mkDet({kind:'ship', lon:sh[0] + N() * 3e-4, lat:sh[1] + N() * 2e-4, L:Math.round(v.L * (1 + N() * .06)), conf:clamp(.45 + v.L / 300 + N() * .04, .4, .99),
+      peak:+(9 + 10 * Math.log10(v.L / 20) + N()).toFixed(1), hdg:(v.cog + N() * 5 + 360) % 360, wake:v.sog > 3 && R() < .75, truth:v});
+    v.det = dets[dets.length - 1];
+  }
+  for (const s of structs){
+    if (inStrip(s.lon, s.lat) < 0) continue;
+    mkDet({kind:'structure', lon:s.lon, lat:s.lat, L:8, conf:.9, peak:22, hdg:0, wake:false, truth:null, name:s.n});
+  }
+  for (let i = 0, n = 0; i < 400 && n < 6; i++){
+    const lon = U(12.6, 29), lat = U(54.6, 62.4);
+    if (!wet(lon, lat) || inStrip(lon, lat) < 0) continue;
+    if (Object.values(LANES).some(l => distToPolyKm([lon, lat], l) < 6)) continue;
+    mkDet({kind:'clutter', lon, lat, L:Math.round(U(30, 58)), conf:+U(.2, .42).toFixed(2), peak:+U(5, 9).toFixed(1), hdg:U(0, 360), wake:false, truth:null}); n++;
+  }
+
+  /* --- fusion: this runs for real --- */
+  const predict = a => {
+    const p = dr(a.lon, a.lat, a.cog, a.sog * .5144 * a.age / 1000);
+    return a.kind === 'ghost' ? p : azShift(p[0], p[1], a.sog, a.cog);
+  };
+  const cand = dets.filter(d => d.kind !== 'structure');
+  const pairs = [];
+  for (const a of aisList){
+    a.pred = predict(a);
+    a.drKm = a.sog * .5144 * a.age / 1000;
+    a.swath = inStrip(a.pred[0], a.pred[1]);
+    const gate = a.kind === 'gap' ? 3 + .45 * a.drKm : 1.4;
+    for (const d of cand){
+      const dd = distKm(a.pred, [d.lon, d.lat]);
+      if (dd < gate && Math.abs(d.L - a.L) / a.L < .35) pairs.push({a, d, s:dd / gate});
+    }
+  }
+  pairs.sort((x, y) => x.s - y.s);
+  for (const p of pairs){
+    if (p.a.match || p.d.ais) continue;
+    p.a.match = p.d; p.d.ais = p.a;
+  }
+  for (const d of dets){
+    if (d.kind === 'structure'){ d.cls = 'filtered'; continue; }
+    d.cls = d.ais ? (d.ais.age > 1800 ? 'reid' : 'coop') : 'dark';
+  }
+  const darkDets = dets.filter(d => d.cls === 'dark');
+  for (const a of aisList){
+    if (a.match){ a.cls = a.match.cls; continue; }
+    if (a.swath < 0) a.cls = 'out';
+    else if (a.L >= 80 && a.kind !== 'gap'){
+      a.cls = 'ghost';
+      let best = null, bd = 45;
+      for (const d of darkDets){ const dd = distKm(a.pred, [d.lon, d.lat]); if (dd < bd && Math.abs(d.L - a.L) / a.L < .3 && !d.link){ bd = dd; best = d; } }
+      if (best){ a.link = best; best.link = a; a.linkKm = bd; }
+    } else a.cls = 'unres';
+  }
+  // risk scoring for dark candidates
+  for (const d of darkDets){
+    let s = 20; const why = [];
+    if (d.conf < .5){ s -= 25; why.push('Weak return and short length: likely sea clutter or a very small boat.'); }
+    if (d.L >= 150){ s += 25; why.push('Large hull (' + d.L + ' m) with no AIS in the scene.'); }
+    else if (d.L >= 90){ s += 15; why.push('Mid-size hull (' + d.L + ' m) with no AIS in the scene.'); }
+    else if (d.L < 50) s -= 10;
+    let nearest = null, nd2 = 1e9;
+    for (const c of CABLES){ const k = distToPolyKm([d.lon, d.lat], c.p); if (k < nd2){ nd2 = k; nearest = c.n; } }
+    d.cableKm = nd2; d.cable = nearest;
+    if (nd2 < 3){ s += 30; why.push('Within ' + nd2.toFixed(1) + ' km of the ' + nearest + ' route (approximate).'); }
+    else if (nd2 < 8){ s += 12; why.push(nd2.toFixed(1) + ' km from the ' + nearest + ' route (approximate).'); }
+    if (!d.wake && d.L >= 100 && d.conf >= .5){ s += 12; why.push('No wake visible, so it is probably stationary.'); }
+    const mate = darkDets.find(o => o !== d && distKm([o.lon, o.lat], [d.lon, d.lat]) < .7 && o.L >= 80);
+    if (mate){ s += 18; d.sts = true; why.push('Another dark hull lies ' + (distKm([mate.lon, mate.lat], [d.lon, d.lat]) * 1000).toFixed(0) + ' m away: possible ship-to-ship transfer.'); }
+    if (d.link){ s += 25; why.push('An AIS track of similar length is reported ' + d.link.linkKm.toFixed(0) + ' km away with no radar return. Spoofed position?'); }
+    d.risk = clamp(Math.round(s + N() * 2), 1, 99); d.reasons = why.length ? why : ['No AIS match. Size and location are unremarkable.'];
+  }
+  darkDets.sort((a, b) => b.risk - a.risk).forEach((d, i) => d.id = 'D-' + String(i + 1).padStart(2, '0'));
+  const reid = dets.filter(d => d.cls === 'reid'); reid.forEach((d, i) => d.id = 'R-' + String(i + 1).padStart(2, '0'));
+  const phantoms = aisList.filter(a => a.cls === 'ghost'); phantoms.forEach((a, i) => a.id = 'P-' + String(i + 1).padStart(2, '0'));
+  dets.forEach(d => { if (!d.id) d.id = 'T-' + String(d.k).padStart(3, '0'); });
+  dets.forEach(d => { if (d.cls === 'coop') d.id = d.ais.name; });
+
+  // reveal order for animations
+  const lats = dets.map(d => d.lat), lmin = Math.min(...lats), lmax = Math.max(...lats);
+  dets.forEach(d => { d.rd = (lmax - d.lat) / (lmax - lmin + 1e-6) * .86; });
+  const lons = aisList.map(a => a.pred[0]), omin = Math.min(...lons), omax = Math.max(...lons);
+  aisList.forEach(a => { a.rv = (a.pred[0] - omin) / (omax - omin + 1e-6) * .84; });
+  dets.forEach(d => { d.rv = d.ais ? d.ais.rv : (d.lon - 10) / 22 * .84; });
+
+  const truthDark = vessels.filter(v => v.kind === 'dark' && !v.small);
+  const found = truthDark.filter(v => v.det && darkDets.includes(v.det));
+  const missed = vessels.filter(v => v.kind === 'dark' && inStrip(v.lon, v.lat) >= 0 && !(v.det));
+  return {seed, vessels, ais:aisList, dets, structs, darkDets, reid, phantoms, ghosts,
+    truth:{dark:truthDark.length, found:found.length, clutter:dets.filter(d => d.kind === 'clutter').length, missed, small:vessels.filter(v => v.small).length}};
+}
+
+/* ---------- state ---------- */
+const S = {done:0, phase:null, t0:0, scanT:0, detT:0, fuseT:0, area:'overview', sel:null, hover:null, tab:'dark', seed:20241130,
+  show:{cables:true, dens:true, aisOnly:true, truth:false, sar:1}, rasterOK:false, sarFade:0, hint:'', ready:false};
+let scn = null;
+const cam = {lon:6, lat:41, scale:200};
+let fly = null, dragging = false, inside = false, lastTs = 0, hits = [];
+const cv = $('#map'), ctx = cv.getContext('2d');
+let W = 0, H = 0, DPR = 1, K = 1, globeR = 200;
+const proj = d3.geoOrthographic().clipAngle(90).precision(.35);
+const gpath = d3.geoPath(proj, ctx);
+const grat = d3.geoGraticule10();
+const stars = (() => { const r = mulberry32(7); return Array.from({length:180}, () => [r(), r(), r() * 1.2 + .3, r() * .5 + .3]); })();
+
+function setProj(){ proj.translate([W/2, H/2]).scale(cam.scale).rotate([-cam.lon, -cam.lat]); }
+function P(lon, lat){
+  const p0 = cam.lat * rad, p = lat * rad;
+  const c = Math.sin(p0) * Math.sin(p) + Math.cos(p0) * Math.cos(p) * Math.cos((lon - cam.lon) * rad);
+  if (c < .02) return null;
+  return proj([lon, lat]);
+}
+function framing(name){
+  if (name === 'globe') return {lon:cam.lon, lat:cam.lat, scale:globeR};
+  const a = AREAS[name]; return {lon:a.lon, lat:a.lat, scale:a.sc * K};
+}
+function resize(){
+  const r = cv.parentElement.getBoundingClientRect();
+  W = Math.max(300, r.width); H = Math.max(260, r.height); DPR = Math.min(2, window.devicePixelRatio || 1);
+  cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+  K = Math.min(W / 1000, H / 640); globeR = Math.min(W, H) * .37;
+  if (!fly){ if (S.done === 0){ cam.scale = globeR; } else { Object.assign(cam, framing(S.area)); S.rasterOK = false; } }
+}
+function flyTo(targetFn, ms, onEnd){
+  const from = {lon:cam.lon, lat:cam.lat, scale:cam.scale};
+  fly = {from, targetFn, t0:performance.now(), ms:RM ? 250 : ms, onEnd};
+  S.rasterOK = false;
+}
+function stepFly(now){
+  if (!fly) return;
+  const t = clamp((now - fly.t0) / fly.ms, 0, 1), g = fly.targetFn();
+  const er = ease(clamp(t / .72, 0, 1)), es = ease(clamp((t - .12) / .88, 0, 1));
+  const dl = ((g.lon - fly.from.lon + 540) % 360) - 180;
+  cam.lon = fly.from.lon + dl * er; cam.lat = lerp(fly.from.lat, g.lat, er);
+  cam.scale = Math.exp(lerp(Math.log(fly.from.scale), Math.log(g.scale), es));
+  if (t >= 1){ const f = fly; fly = null; Object.assign(cam, g); if (f.onEnd) f.onEnd(); }
+}
+
+/* ---------- SAR raster ---------- */
+let sarCv = null, maskCv = null;
+function makeNoise(gw, gh, rnd){ const a = new Float32Array(gw * gh); for (let i = 0; i < a.length; i++) a[i] = rnd();
+  return (u, v) => { const x = clamp(u, 0, .9999) * (gw - 1), y = clamp(v, 0, .9999) * (gh - 1), x0 = x | 0, y0 = y | 0, fx = x - x0, fy = y - y0;
+    const g = (i, j) => a[j * gw + i]; return lerp(lerp(g(x0, y0), g(x0 + 1, y0), fx), lerp(g(x0, y0 + 1), g(x0 + 1, y0 + 1), fx), fy); }; }
+function computeSAR(){
+  const w = Math.ceil(W / 2), h = Math.ceil(H / 2);
+  if (!sarCv){ sarCv = document.createElement('canvas'); maskCv = document.createElement('canvas'); }
+  sarCv.width = maskCv.width = w; sarCv.height = maskCv.height = h;
+  const mc = maskCv.getContext('2d', {willReadFrequently:true});
+  mc.clearRect(0, 0, w, h); mc.save(); mc.scale(.5, .5); mc.beginPath(); d3.geoPath(proj, mc)(land50); mc.fillStyle = '#fff'; mc.fill(); mc.restore();
+  const m = mc.getImageData(0, 0, w, h).data;
+  const sc = sarCv.getContext('2d'), img = sc.createImageData(w, h), o = img.data, rnd = mulberry32(S.seed * 7 + 13);
+  const wind = makeNoise(10, 8, rnd), fine = makeNoise(Math.ceil(w / 4) + 2, Math.ceil(h / 4) + 2, rnd), urban = makeNoise(Math.ceil(w / 9) + 2, Math.ceil(h / 9) + 2, rnd);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++){
+    const i = y * w + x, isL = m[i * 4 + 3] > 100;
+    let mean;
+    if (isL){ const u = urban(x / w, y / h); mean = .22 + .22 * fine(x / w, y / h) + (u > .8 ? (u - .8) * 3 : 0); }
+    else { const a = wind(x / w, y / h); mean = .012 + .075 * a * a; }
+    const sp = (-Math.log(rnd() + 1e-6) - Math.log(rnd() + 1e-6)) * .5;
+    const c = Math.min(255, Math.pow(mean * sp * 2.4, .62) * 255) | 0;
+    o[i * 4] = c; o[i * 4 + 1] = c; o[i * 4 + 2] = Math.min(255, c * 1.05 + 5) | 0; o[i * 4 + 3] = 255;
+  }
+  sc.putImageData(img, 0, 0); S.rasterOK = true; S.sarFade = 0;
+}
+
+/* ---------- drawing helpers ---------- */
+function trace(pts, close){
+  ctx.beginPath(); let pen = false;
+  for (const p of pts){ const q = P(p[0], p[1]); if (!q){ pen = false; continue; } if (!pen){ ctx.moveTo(q[0], q[1]); pen = true; } else ctx.lineTo(q[0], q[1]); }
+  if (close) ctx.closePath();
+}
+function stripRing(st, s0, s1){
+  const ring = [], n = Math.max(2, Math.ceil((s1 - s0) / 80));
+  for (let i = 0; i <= n; i++) ring.push(stripPt(st, lerp(s0, s1, i / n), HALF));
+  for (let i = n; i >= 0; i--) ring.push(stripPt(st, lerp(s0, s1, i / n), -HALF));
+  return ring;
+}
+function scanState(k){ // fraction of strip k revealed
+  if (S.done >= 2) return 1; if (S.phase !== 'scan') return 0;
+  return clamp(S.scanT * 4 - k, 0, 1);
+}
+function tri(x, y, ang, sz, fill, stroke, lw){
+  ctx.save(); ctx.translate(x, y); ctx.rotate(ang); ctx.beginPath();
+  ctx.moveTo(sz, 0); ctx.lineTo(-sz * .7, sz * .62); ctx.lineTo(-sz * .38, 0); ctx.lineTo(-sz * .7, -sz * .62); ctx.closePath();
+  if (fill){ ctx.fillStyle = fill; ctx.fill(); } if (stroke){ ctx.strokeStyle = stroke; ctx.lineWidth = lw || 1.2; ctx.stroke(); }
+  ctx.restore();
+}
+function scrAngle(lon, lat, cog){
+  const d = .03, a = proj([lon, lat]), b = proj([lon + Math.sin(cog * rad) * d / Math.cos(lat * rad), lat + Math.cos(cog * rad) * d]);
+  return Math.atan2(b[1] - a[1], b[0] - a[0]);
+}
+const kmPx = () => cam.scale / 6371;
+function label(txt, x, y, o){
+  o = o || {}; ctx.font = (o.font || '10px "IBM Plex Mono", monospace'); ctx.fillStyle = o.color || C.muted; ctx.textAlign = o.align || 'center'; ctx.textBaseline = 'middle';
+  if (o.space){ ctx.letterSpacing = o.space + 'px'; } ctx.fillText(txt, x, y); if (o.space) ctx.letterSpacing = '0px';
+}
+
+/* ---------- main draw ---------- */
+function draw(now){
+  const dt = Math.min(.05, (now - lastTs) / 1000 || .016); lastTs = now;
+  stepFly(now);
+  if (S.phase){
+    const dur = {scan:5200, det:2800, fuse:3600}[S.phase] * (RM ? .3 : 1), t = clamp((now - S.t0) / dur, 0, 1);
+    if (S.phase === 'scan') S.scanT = t; if (S.phase === 'det') S.detT = t; if (S.phase === 'fuse') S.fuseT = t;
+    if (t >= 1){ const ph = S.phase; S.phase = null; S.done = ph === 'scan' ? 2 : ph === 'det' ? 3 : 4; if (ph === 'fuse') S.fuseT = 1; uiUpdate(); }
+    else uiStats();
+  }
+  if (S.done === 0 && !fly && !dragging && !inside && !RM) cam.lon += dt * 2.2;
+  if (S.done >= 2 && !fly && !S.rasterOK && !S.phase) computeSAR();
+  if (S.rasterOK && S.sarFade < 1) S.sarFade = Math.min(1, S.sarFade + dt * 2.5);
+
+  setProj(); hits = [];
+  const z = clamp(Math.log(cam.scale / globeR) / Math.log(3500 * K / globeR), 0, 1.4);
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.fillStyle = '#04070d'; ctx.fillRect(0, 0, W, H);
+  if (z < .5){ for (const s of stars){ ctx.fillStyle = 'rgba(200,215,255,' + (s[3] * (1 - z * 2)) + ')'; ctx.fillRect(s[0] * W, s[1] * H, s[2], s[2]); } }
+
+  // atmosphere + sphere
+  if (z < .6){
+    const g = ctx.createRadialGradient(W/2, H/2, cam.scale * .96, W/2, H/2, cam.scale * 1.22);
+    g.addColorStop(0, 'rgba(70,130,255,' + .34 * (1 - z / .6) + ')'); g.addColorStop(1, 'rgba(70,130,255,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(W/2, H/2, cam.scale * 1.22, 0, 7); ctx.fill();
+  }
+  ctx.beginPath(); gpath({type:'Sphere'});
+  const sg = ctx.createRadialGradient(W/2 - cam.scale * .35, H/2 - cam.scale * .35, cam.scale * .1, W/2, H/2, cam.scale * 1.05);
+  sg.addColorStop(0, '#12294a'); sg.addColorStop(1, '#070f1e');
+  ctx.fillStyle = z > .5 ? '#08121f' : sg; ctx.fill();
+  // graticule
+  ctx.beginPath(); gpath(z > .45 ? d3.geoGraticule().step([2, 1])() : grat);
+  ctx.strokeStyle = 'rgba(120,160,230,' + (z > .45 ? .07 : .09) + ')'; ctx.lineWidth = .6; ctx.stroke();
+  // land
+  const detail = cam.scale > 900 && land50;
+  ctx.beginPath(); gpath(detail ? land50 : land110);
+  ctx.fillStyle = z > .5 ? '#14213a' : '#1a2a47'; ctx.fill();
+  ctx.strokeStyle = z > .5 ? 'rgba(120,160,220,.35)' : 'rgba(130,170,230,.28)'; ctx.lineWidth = z > .5 ? .8 : .6; ctx.stroke();
+  // terminator-ish shading on the globe
+  if (z < .5){
+    const sh = ctx.createRadialGradient(W/2 + cam.scale * .5, H/2 + cam.scale * .45, cam.scale * .2, W/2, H/2, cam.scale * 1.05);
+    sh.addColorStop(0, 'rgba(0,0,0,0)'); sh.addColorStop(1, 'rgba(0,0,8,.55)');
+    ctx.beginPath(); ctx.arc(W/2, H/2, cam.scale, 0, 7); ctx.fillStyle = sh; ctx.fill();
+  }
+
+  if (S.done === 0 && !fly) drawGlobeMarkers(now); else if (z > .35) drawRegion(now);
+
+  // vignette
+  const vg = ctx.createRadialGradient(W/2, H/2, Math.min(W, H) * .45, W/2, H/2, Math.max(W, H) * .8);
+  vg.addColorStop(0, 'rgba(2,4,9,0)'); vg.addColorStop(1, 'rgba(2,4,9,.55)'); ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H);
+  hintUpdate();
+  requestAnimationFrame(draw);
+}
+
+function drawGlobeMarkers(now){
+  const t = now / 1000;
+  for (const a of AOIS){
+    const q = P(a.lon, a.lat); if (!q) continue;
+    if (a.live){
+      for (let i = 0; i < 2; i++){ const ph = (t * .7 + i * .5) % 1; ctx.beginPath(); ctx.arc(q[0], q[1], 6 + ph * 26, 0, 7); ctx.strokeStyle = 'rgba(56,211,192,' + (.7 * (1 - ph)) + ')'; ctx.lineWidth = 1.5; ctx.stroke(); }
+      ctx.beginPath(); ctx.arc(q[0], q[1], 5, 0, 7); ctx.fillStyle = C.ais; ctx.fill();
+      ctx.beginPath(); ctx.arc(q[0], q[1], 9, 0, 7); ctx.strokeStyle = 'rgba(56,211,192,.6)'; ctx.lineWidth = 1; ctx.stroke();
+      label('BALTIC SEA', q[0] + 16, q[1] - 5, {align:'left', color:C.text, font:'500 11px "IBM Plex Mono", monospace', space:1});
+      label('Sentinel-1 + AIS · open', q[0] + 16, q[1] + 9, {align:'left', color:C.ais});
+    } else {
+      ctx.beginPath(); ctx.arc(q[0], q[1], 3, 0, 7); ctx.fillStyle = 'rgba(135,152,184,.6)'; ctx.fill();
+      label(a.n.toUpperCase(), q[0] + 9, q[1] - 1, {align:'left', color:'rgba(135,152,184,.75)', space:.6, font:'9.5px "IBM Plex Mono", monospace'});
+    }
+    hits.push({x:q[0], y:q[1], r:a.live ? 22 : 12, type:'aoi', ref:a});
+  }
+}
+
+function drawRegion(now){
+  const t = now / 1000, kpx = kmPx(), a1 = clamp((cam.scale - 1500) / 2500, 0, 1);
+  ctx.save();
+  // labels
+  ctx.globalAlpha = a1;
+  for (const [n, lon, lat] of LABELS){ const q = P(lon, lat); if (q) label(n, q[0], q[1], {color:'rgba(150,170,205,.5)', space:3, font:'500 10.5px "IBM Plex Mono", monospace'}); }
+  for (const [n, lon, lat] of SEAS){ const q = P(lon, lat); if (q) label(n, q[0], q[1], {color:'rgba(110,150,210,.55)', font:'italic 14px "Instrument Serif", serif'}); }
+  for (const [n, lon, lat] of ISLES){ const q = P(lon, lat); if (q) label(n, q[0], q[1], {color:'rgba(150,170,205,.42)', font:'10px "IBM Plex Sans", sans-serif'}); }
+  ctx.restore();
+
+  // traffic density (illustrative)
+  if (S.show.dens && S.done < 3){
+    ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    for (const k in LANES){ const w = {gof:1.2, spine:1.2, east:.8, riga:.5, both:.6, gdansk:.6, klaip:.5, helTal:.6, stoHel:.6}[k];
+      for (const [lw, al] of [[22, .035], [12, .05], [5, .08]]){ trace(LANES[k]); ctx.lineWidth = lw * w * Math.max(.6, K); ctx.strokeStyle = 'rgba(56,211,192,' + al + ')'; ctx.stroke(); } }
+    ctx.restore();
+    const q = P(25.0, 59.62); if (q && S.done < 2) label('expected traffic density (illustrative)', q[0], q[1] + 24, {color:'rgba(56,211,192,.55)', font:'italic 12px "IBM Plex Sans", sans-serif'});
+  }
+
+  // swath outlines + SAR layer
+  for (const st of STRIPS){
+    const f = scanState(st.i);
+    trace(stripRing(st, -SMAX, SMAX), true);
+    if (S.done < 2 && !S.phase){ ctx.setLineDash([6, 6]); ctx.strokeStyle = 'rgba(160,190,255,.4)'; ctx.lineWidth = 1; ctx.stroke(); ctx.setLineDash([]); ctx.fillStyle = 'rgba(120,160,255,.04)'; ctx.fill(); }
+    else if (f < 1 && f >= 0){ ctx.setLineDash([4, 6]); ctx.strokeStyle = 'rgba(160,190,255,.22)'; ctx.lineWidth = 1; ctx.stroke(); ctx.setLineDash([]); }
+    const lp = P(...stripPt(st, -SMAX + 40, 0)); if (lp && S.done < 3) label('IW ' + (st.i + 1) + '/4', lp[0], Math.max(46, lp[1]) + 0, {color:'rgba(170,195,255,.65)', font:'500 10px "IBM Plex Mono", monospace'});
+  }
+  if (S.done >= 2 || S.phase === 'scan'){
+    if (S.rasterOK || S.phase === 'scan'){
+      if (!sarCv) computeSAR();
+      ctx.save(); ctx.beginPath();
+      for (const st of STRIPS){
+        const f = scanState(st.i); if (f <= 0) continue;
+        const ring = stripRing(st, -SMAX, lerp(-SMAX, SMAX, f)); let pen = false;
+        for (const p of ring){ const q = P(p[0], p[1]); if (!q) continue; if (!pen){ ctx.moveTo(q[0], q[1]); pen = true; } else ctx.lineTo(q[0], q[1]); }
+        ctx.closePath();
+      }
+      ctx.clip();
+      ctx.globalAlpha = S.show.sar * (S.phase === 'scan' ? 1 : S.sarFade);
+      ctx.imageSmoothingEnabled = true; ctx.drawImage(sarCv, 0, 0, W, H);
+      // target glints
+      if (scn && S.show.sar > .02) for (const d of scn.dets){
+        const q = P(d.lon, d.lat); if (!q) continue;
+        const r = .9 + Math.min(2.4, d.L / 90) * Math.max(.7, K * 1.2);
+        ctx.fillStyle = 'rgba(255,255,255,.95)'; ctx.beginPath(); ctx.arc(q[0], q[1], r, 0, 7); ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.lineWidth = .8; ctx.beginPath(); ctx.moveTo(q[0] - r * 3.2, q[1]); ctx.lineTo(q[0] + r * 3.2, q[1]); ctx.moveTo(q[0], q[1] - r * 3.2); ctx.lineTo(q[0], q[1] + r * 3.2); ctx.stroke();
+      }
+      ctx.restore();
+    }
+    // scan line + satellite
+    if (S.phase === 'scan'){
+      const k = Math.min(3, Math.floor(S.scanT * 4)), f = clamp(S.scanT * 4 - k, 0, 1), st = STRIPS[k], s = lerp(-SMAX, SMAX, f);
+      trace([stripPt(st, s, -HALF), stripPt(st, s, HALF)]); ctx.strokeStyle = 'rgba(255,255,255,.85)'; ctx.lineWidth = 1.6; ctx.shadowColor = '#9fd0ff'; ctx.shadowBlur = 10; ctx.stroke(); ctx.shadowBlur = 0;
+      const sp = stripPt(st, s, -330), sq = P(sp[0], sp[1]), cq = P(...stripPt(st, s, 0));
+      if (sq && cq){
+        ctx.setLineDash([2, 4]); ctx.strokeStyle = 'rgba(159,208,255,.5)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(sq[0], sq[1]); ctx.lineTo(cq[0], cq[1]); ctx.stroke(); ctx.setLineDash([]);
+        const nq = P(...stripPt(st, s + 25, -330)), ang = Math.atan2(nq[1] - sq[1], nq[0] - sq[0]);
+        ctx.save(); ctx.translate(sq[0], sq[1]); ctx.rotate(ang);
+        ctx.fillStyle = '#e8f1ff'; ctx.fillRect(-7, -3, 14, 6); ctx.fillStyle = '#6ea8ff'; ctx.fillRect(-4, -15, 8, 11); ctx.fillRect(-4, 4, 8, 11); ctx.restore();
+        label('Sentinel-1', sq[0], sq[1] - 24, {color:'#cfe1ff', font:'500 10px "IBM Plex Mono", monospace'});
+      }
+    }
+  }
+
+  // cables
+  if (S.show.cables){
+    ctx.save(); ctx.setLineDash([5, 4]); ctx.lineWidth = 1.3;
+    for (const c of CABLES){ trace(c.p); ctx.strokeStyle = 'rgba(245,181,61,.55)'; ctx.stroke(); }
+    ctx.setLineDash([]); ctx.restore();
+    if (cam.scale > 2500) for (const c of CABLES){ const m = c.p[Math.floor(c.p.length / 2)], q = P(m[0], m[1]); if (q) label(c.n + ' (approx.)', q[0] + 6, q[1] - 8, {align:'left', color:'rgba(245,181,61,.8)', font:'10px "IBM Plex Mono", monospace'}); }
+  }
+
+  if (!scn) return;
+  drawTargets(now, t, kpx);
+}
+
+function drawTargets(now, t, kpx){
+  const sel = S.sel;
+  const showBox = S.done >= 3 || S.phase === 'det' || S.phase === 'fuse';
+  const matched = S.done >= 4 || S.phase === 'fuse';
+  // AIS-only (outside swath / unresolved / phantom)
+  if (matched){
+    for (const a of scn.ais){
+      const ra = S.phase === 'fuse' ? clamp((S.fuseT - a.rv) / .1, 0, 1) : 1; if (ra <= 0) continue;
+      if (a.cls === 'out' || a.cls === 'unres'){
+        if (!S.show.aisOnly) continue;
+        const q = P(a.pred[0], a.pred[1]); if (!q) continue;
+        tri(q[0], q[1], scrAngle(a.pred[0], a.pred[1], a.cog), 5.5, 'rgba(125,139,166,.18)', 'rgba(125,139,166,' + .85 * ra + ')', 1.1);
+        hits.push({x:q[0], y:q[1], r:9, type:'ais', ref:a});
+      } else if (a.cls === 'ghost'){
+        const q = P(a.pred[0], a.pred[1]); if (!q) continue;
+        if (a.link){ const l = P(a.link.lon, a.link.lat); if (l){ ctx.setLineDash([4, 4]); ctx.lineDashOffset = -t * 10; ctx.strokeStyle = 'rgba(185,139,255,' + .7 * ra + ')'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(q[0], q[1]); ctx.lineTo(l[0], l[1]); ctx.stroke(); ctx.setLineDash([]); } }
+        tri(q[0], q[1], scrAngle(a.pred[0], a.pred[1], a.cog), 9, 'rgba(185,139,255,.12)', 'rgba(185,139,255,' + ra + ')', 1.6);
+        ctx.beginPath(); ctx.arc(q[0], q[1], 14 + 3 * Math.sin(t * 3), 0, 7); ctx.strokeStyle = 'rgba(185,139,255,' + .35 * ra + ')'; ctx.lineWidth = 1; ctx.stroke();
+        hits.push({x:q[0], y:q[1], r:14, type:'ais', ref:a});
+      }
+    }
+  }
+  // detections
+  for (const d of scn.dets){
+    const q = P(d.lon, d.lat); if (!q) continue;
+    const rdet = S.phase === 'det' ? clamp((S.detT - d.rd) / .08, 0, 1) : 1;
+    if (!showBox || rdet <= 0) continue;
+    const fused = matched ? (S.phase === 'fuse' ? clamp((S.fuseT - d.rv) / .1, 0, 1) : 1) : 0;
+    const isStruct = d.kind === 'structure', grey = isStruct && (S.detT > .85 || S.done >= 3);
+    // CFAR box
+    if (fused < 1 && !(grey && S.done >= 4)){
+      const b = (isStruct ? 5 : 8) * Math.max(.8, K * 1.1) * (2 - rdet * 1);
+      ctx.strokeStyle = (grey ? 'rgba(135,152,184,' : 'rgba(255,255,255,') + .9 * rdet * (1 - fused) + ')'; ctx.lineWidth = 1.1;
+      ctx.strokeRect(q[0] - b, q[1] - b, b * 2, b * 2);
+    }
+    if (isStruct){ if (S.done >= 4 && S.show.aisOnly){ ctx.fillStyle = 'rgba(135,152,184,.4)'; ctx.fillRect(q[0] - 1.5, q[1] - 1.5, 3, 3); } hits.push({x:q[0], y:q[1], r:6, type:'struct', ref:d}); continue; }
+    if (fused > 0){
+      const ang = d.ais ? scrAngle(d.lon, d.lat, d.ais.cog) : scrAngle(d.lon, d.lat, d.hdg);
+      if (d.cls === 'coop'){
+        ctx.beginPath(); ctx.arc(q[0], q[1], 7, 0, 7); ctx.strokeStyle = 'rgba(56,211,192,' + fused + ')'; ctx.lineWidth = 1.5; ctx.stroke();
+        tri(q[0], q[1], ang, 4.2, 'rgba(56,211,192,' + .9 * fused + ')');
+        if (S.phase === 'fuse' && fused < 1){ ctx.beginPath(); ctx.arc(q[0], q[1], 7 + 16 * fused, 0, 7); ctx.strokeStyle = 'rgba(56,211,192,' + (1 - fused) * .6 + ')'; ctx.stroke(); }
+        hits.push({x:q[0], y:q[1], r:9, type:'det', ref:d});
+      } else if (d.cls === 'reid'){
+        const a = d.ais, lq = P(a.lon, a.lat), ur = Math.max(10, (3 + .45 * a.drKm) * kpx);
+        if (lq){
+          ctx.setLineDash([3, 3]); ctx.strokeStyle = 'rgba(245,181,61,' + .5 * fused + ')'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(lq[0], lq[1]); ctx.lineTo(q[0], q[1]); ctx.stroke();
+          const pq = P(a.pred[0], a.pred[1]); if (pq){ ctx.beginPath(); ctx.arc(pq[0], pq[1], ur, 0, 7); ctx.strokeStyle = 'rgba(245,181,61,' + .35 * fused + ')'; ctx.stroke(); }
+          ctx.setLineDash([]); tri(lq[0], lq[1], scrAngle(a.lon, a.lat, a.cog), 5, 'rgba(245,181,61,.12)', 'rgba(245,181,61,' + .9 * fused + ')', 1.2);
+        }
+        ctx.beginPath(); ctx.arc(q[0], q[1], 8, 0, 7); ctx.strokeStyle = 'rgba(245,181,61,' + fused + ')'; ctx.lineWidth = 1.8; ctx.stroke(); tri(q[0], q[1], ang, 4.4, 'rgba(245,181,61,' + fused + ')');
+        hits.push({x:q[0], y:q[1], r:10, type:'det', ref:d});
+      } else if (d.cls === 'dark'){
+        const lowc = d.conf < .5, hi = d.risk >= 65, sz = (lowc ? 5 : hi ? 9 : 7) * Math.max(.85, K * 1.1);
+        const al = (lowc ? .6 : 1) * fused;
+        if (!lowc){ const ph = (t * .9) % 1; ctx.beginPath(); ctx.arc(q[0], q[1], sz + 4 + ph * (hi ? 22 : 12), 0, 7); ctx.strokeStyle = 'rgba(255,91,58,' + (hi ? .6 : .35) * (1 - ph) * fused + ')'; ctx.lineWidth = 1.4; ctx.stroke(); }
+        ctx.beginPath(); ctx.moveTo(q[0], q[1] - sz); ctx.lineTo(q[0] + sz, q[1]); ctx.lineTo(q[0], q[1] + sz); ctx.lineTo(q[0] - sz, q[1]); ctx.closePath();
+        ctx.fillStyle = 'rgba(255,91,58,' + al + ')'; ctx.fill(); ctx.strokeStyle = 'rgba(255,230,220,' + .8 * al + ')'; ctx.lineWidth = 1; ctx.stroke();
+        if (!lowc && (hi || cam.scale > 5000)) label(d.id, q[0] + sz + 5, q[1] - 1, {align:'left', color:'rgba(255,170,150,' + fused + ')', font:'500 10.5px "IBM Plex Mono", monospace'});
+        hits.push({x:q[0], y:q[1], r:Math.max(11, sz + 3), type:'det', ref:d});
+      }
+    }
+  }
+  // ground truth overlay
+  if (S.show.truth && S.done >= 4){
+    for (const v of scn.truth.missed){
+      const q = P(v.lon, v.lat); if (!q) continue;
+      ctx.setLineDash([2, 3]); ctx.beginPath(); ctx.arc(q[0], q[1], 9, 0, 7); ctx.strokeStyle = 'rgba(255,91,58,.9)'; ctx.lineWidth = 1.3; ctx.stroke(); ctx.setLineDash([]);
+      label(v.small ? 'missed (' + v.L + ' m)' : 'missed', q[0] + 12, q[1], {align:'left', color:'rgba(255,140,120,.95)'});
+    }
+    for (const d of scn.dets){ if (d.kind !== 'clutter') continue; const q = P(d.lon, d.lat); if (!q) continue;
+      ctx.strokeStyle = 'rgba(255,255,255,.8)'; ctx.lineWidth = 1.3; ctx.beginPath(); ctx.moveTo(q[0] - 5, q[1] - 5); ctx.lineTo(q[0] + 5, q[1] + 5); ctx.moveTo(q[0] + 5, q[1] - 5); ctx.lineTo(q[0] - 5, q[1] + 5); ctx.stroke();
+      label('false alarm', q[0] + 10, q[1] + 10, {align:'left', color:'rgba(255,255,255,.8)'}); }
+    for (const v of scn.vessels){ if (v.kind !== 'dark' || !v.det || v.small) continue; const q = P(v.lon, v.lat); if (q) label('truth: dark', q[0] + 12, q[1] + 12, {align:'left', color:'rgba(255,170,150,.9)'}); }
+  }
+  // selection ring
+  if (sel){
+    let p = null;
+    if (sel.kind === 'det') p = P(sel.obj.lon, sel.obj.lat); else p = P(sel.obj.pred[0], sel.obj.pred[1]);
+    if (p){ ctx.save(); ctx.translate(p[0], p[1]); ctx.rotate(t * .8); ctx.setLineDash([6, 5]); ctx.beginPath(); ctx.arc(0, 0, 17, 0, 7); ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.lineWidth = 1.3; ctx.stroke(); ctx.restore(); }
+  }
+}
+
+/* ---------- UI ---------- */
+const STEPS = [
+  {t:'Pick a region', p:'Drag the globe, then click the pulsing marker. The other markers are placeholders.', b:'Fly to the Baltic'},
+  {t:'Baltic Sea', p:'Four Sentinel-1 swaths are planned over the sea. Radar sees through cloud and darkness, but each pass only covers a 250 km strip.', b:'Acquire SAR scene'},
+  {t:'Radar scene acquired', p:'Ships are bright spots on dark water. Land is brighter and grainy. You can fade the radar layer to compare with the map.', b:'Detect ships (CFAR)'},
+  {t:'Targets detected', p:'A detector finds pixels far brighter than their surroundings. Wind farms and platforms are filtered out as fixed structures.', b:'Match with AIS'},
+  {t:'Triage', p:'Each radar target was compared with AIS tracks projected to the scene time. The leftovers are the interesting ones. Click any marker or list row.', b:'Run again'}
+];
+function uiUpdate(){
+  const i = S.phase ? ({scan:1, det:2, fuse:3}[S.phase]) : Math.min(S.done, 4), st = STEPS[S.done === 0 ? 0 : (S.phase ? ({scan:1, det:2, fuse:3}[S.phase]) : S.done)];
+  $('#stTitle').textContent = S.phase ? ({scan:'Sweeping the swaths', det:'Running the detector', fuse:'Matching tracks'}[S.phase]) : st.t;
+  $('#stText').textContent = S.phase ? ({scan:'The satellite looks to its right and builds the image one strip at a time.', det:'Scanning for pixels that stand out from local sea clutter.', fuse:'Projecting every AIS track to the acquisition time and pairing it with the closest similar-sized target.'}[S.phase]) : st.p;
+  const act = $('#act'); act.textContent = st.b; act.disabled = !!S.phase || !!fly;
+  $('#back').hidden = S.done === 0; $('#reroll').hidden = S.done < 2;
+  document.querySelectorAll('#steps li').forEach((li, n) => { li.className = n < (S.phase ? ({scan:1, det:2, fuse:3}[S.phase]) : (S.done === 0 ? 0 : S.done)) ? 'done' : (n === (S.phase ? ({scan:1, det:2, fuse:3}[S.phase]) : (S.done === 0 ? 0 : S.done)) ? 'cur' : ''); });
+  if (S.done === 4) document.querySelectorAll('#steps li').forEach((li, n) => li.className = n < 4 ? 'done' : 'cur');
+  $('#areaSec').hidden = S.done < 1; $('#layerSec').hidden = S.done < 1; $('#statSec').hidden = S.done < 3; $('#listSec').hidden = S.done < 4;
+  document.querySelectorAll('#areas .chip').forEach(c => c.setAttribute('aria-pressed', String(c.dataset.a === S.area)));
+  uiStats(); if (S.done >= 4) uiList(); if (S.done < 4) clearSel();
+}
+function uiStats(){
+  if (!scn || S.done < 3 && S.phase !== 'det' && S.phase !== 'fuse') return;
+  const d = S.phase === 'det' ? S.detT : 1, f = S.phase === 'fuse' ? S.fuseT : (S.done >= 4 ? 1 : 0);
+  const cD = scn.dets.filter(x => x.rd <= d), ships = cD.filter(x => x.kind !== 'structure').length, fixed = cD.filter(x => x.kind === 'structure').length;
+  const vis = x => x.rv <= f;
+  const m = f > 0 ? scn.dets.filter(x => x.cls === 'coop' && vis(x)).length : null, r = f > 0 ? scn.dets.filter(x => x.cls === 'reid' && vis(x)).length : null;
+  const dk = f > 0 ? scn.darkDets.filter(x => x.conf >= .5 && vis(x)).length : null, ph = f > 0 ? scn.phantoms.filter(x => x.rv <= f).length : null;
+  const T = (n, l, c) => '<div class="stat ' + c + '"><b>' + (n === null ? '–' : n) + '</b><span>' + l + '</span></div>';
+  const html = T(ships, 'radar targets', '') + T(fixed, 'fixed structures filtered', '') + T(m, 'matched to AIS', 'ok') + T(r, 'back after AIS silence', 'am') + T(dk, 'dark candidates', 'dk') + T(ph, 'phantom AIS tracks', 'sp');
+  if ($('#stats').dataset.h !== html){ $('#stats').innerHTML = html; $('#stats').dataset.h = html; }
+  const tn = $('#truthNote');
+  if (S.show.truth && S.done >= 4){ const t = scn.truth; tn.hidden = false;
+    tn.textContent = 'Ground truth: ' + t.dark + ' dark vessels of 50 m or more, ' + t.found + ' found. ' + t.clutter + ' clutter hits were ranked low. ' + t.small + ' small boats are too small for 10 m pixels.'; }
+  else tn.hidden = true;
+}
+function riskCls(r){ return r >= 65 ? 'hi' : r >= 35 ? 'md' : 'lo'; }
+function uiList(){
+  const el = $('#list'); let rows = [];
+  if (S.tab === 'dark') rows = scn.darkDets.map(d => ({k:'det', o:d, b:'<span class="badge ' + riskCls(d.risk) + '">' + d.risk + '</span>', id:d.id, m:d.L + ' m · ' + (d.reasons[0] || '')}));
+  if (S.tab === 'gap') rows = scn.reid.map(d => ({k:'det', o:d, b:'<span class="badge am">' + (d.ais.age / 3600).toFixed(1) + 'h</span>', id:d.id, m:d.ais.name + ' · ' + d.L + ' m · silent ' + (d.ais.age / 3600).toFixed(1) + ' h'}));
+  if (S.tab === 'ghost') rows = scn.phantoms.map(a => ({k:'ais', o:a, b:'<span class="badge sp">' + (a.link ? a.linkKm.toFixed(0) + 'km' : '?') + '</span>', id:a.id, m:a.name + ' · ' + a.L + ' m · ' + (a.link ? 'similar dark hull ' + a.linkKm.toFixed(0) + ' km away' : 'no radar return')}));
+  el.innerHTML = rows.length ? '' : '<div class="empty">Nothing in this queue.</div>';
+  rows.forEach(r => { const b = document.createElement('button'); b.type = 'button'; b.innerHTML = r.b + '<span class="id">' + r.id + '</span><span class="meta">' + r.m + '</span>';
+    b.setAttribute('aria-current', String(S.sel && S.sel.obj === r.o)); b.onclick = () => select(r.k, r.o, true); el.appendChild(b); });
+  document.querySelectorAll('#tabs button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.t === S.tab)));
+}
+function clearSel(){ S.sel = null; $('#detailSec').hidden = true; }
+function select(kind, obj, focusMap){
+  S.sel = {kind, obj}; if (focusMap){ const p = kind === 'det' ? [obj.lon, obj.lat] : obj.pred, q = P(p[0], p[1]); if (!q || q[0] < 20 || q[0] > W - 20 || q[1] < 20 || q[1] > H - 20) setArea('overview'); }
+  uiList(); uiDetail();
+}
+const f2 = (n, d) => (+n).toFixed(d);
+const dms = (v, pos, neg) => f2(Math.abs(v), 3) + '° ' + (v >= 0 ? pos : neg);
+function uiDetail(){
+  const s = S.sel; if (!s){ $('#detailSec').hidden = true; return; }
+  $('#detailSec').hidden = false;
+  const kv = [], why = []; let title = '', pill = '', chipKind = 'ship', cap = 'Radar chip · 440 m wide · 10 m pixels';
+  if (s.kind === 'det'){
+    const d = s.obj, a = d.ais;
+    title = d.cls === 'dark' ? d.id : (a ? a.name : d.id);
+    const col = {coop:C.ais, reid:C.amber, dark:C.dark}[d.cls], txt = {coop:'Matched to AIS', reid:'Re-identified after AIS silence', dark:d.conf < .5 ? 'Dark candidate · low confidence' : 'Dark candidate'}[d.cls];
+    pill = '<span class="pill" style="color:' + col + '">' + txt + '</span>';
+    kv.push(['Length (radar)', d.L + ' m'], ['Backscatter', '+' + d.peak + ' dB'], ['Confidence', f2(d.conf * 100, 0) + '%'], ['Heading (±180°)', f2(d.hdg, 0) + '° / ' + f2((d.hdg + 180) % 360, 0) + '°'], ['Wake', d.wake ? 'visible' : 'none seen'], ['Position', f2(d.lat, 3) + ', ' + f2(d.lon, 3)]);
+    if (a){ kv.push(['MMSI', a.mmsi], ['Flag · type', a.flag + ' · ' + a.type], ['Length (AIS)', a.L + ' m'], ['Speed · course', f2(a.sog, 1) + ' kn · ' + f2(a.cog, 0) + '°'], ['Destination', a.dest], ['Last AIS report', a.age < 600 ? Math.round(a.age) + ' s before scene' : f2(a.age / 3600, 1) + ' h before scene']);
+      if (d.cls === 'reid') why.push('Last AIS fix was ' + f2(a.age / 3600, 1) + ' h before the scene. Projected along its last course, the track passes within ' + f2(distKm(a.pred, [d.lon, d.lat]), 1) + ' km of this return, and the lengths agree.'); }
+    if (d.cls === 'dark') d.reasons.forEach(r => why.push(r));
+    if (S.show.truth && d.truth){ why.push('Ground truth: ' + ({coop:'cooperative vessel', gap:'vessel with an AIS gap', dark:'dark vessel, transponder off'}[d.truth.kind]) + '.'); }
+    if (S.show.truth && d.kind === 'clutter') why.push('Ground truth: sea clutter, not a ship.');
+    s.chip = {det:d};
+  } else {
+    const a = s.obj; title = a.name; chipKind = 'empty';
+    const txt = a.cls === 'ghost' ? 'Phantom AIS' : a.cls === 'out' ? 'AIS only · outside swaths' : 'AIS only · below radar resolution';
+    pill = '<span class="pill" style="color:' + (a.cls === 'ghost' ? C.spoof : C.gray) + '">' + txt + '</span>';
+    kv.push(['MMSI', a.mmsi], ['Flag · type', a.flag + ' · ' + a.type], ['Length (AIS)', a.L + ' m'], ['Speed · course', f2(a.sog, 1) + ' kn · ' + f2(a.cog, 0) + '°'], ['Destination', a.dest], ['Reported at scene', f2(a.pred[1], 3) + ', ' + f2(a.pred[0], 3)]);
+    if (a.cls === 'ghost'){ cap = 'Radar chip at the reported position: open water'; why.push('This ship is inside a swath and long enough to be seen, yet the radar shows open water at its reported position.');
+      if (a.link) why.push('A dark hull of similar length (' + a.link.id + ') sits ' + f2(a.linkKm, 0) + ' km away. The AIS position may be spoofed.');
+      if (S.show.truth) why.push('Ground truth: ' + (a.spoofOf ? 'spoofed position of a dark vessel.' : 'n/a')); }
+    else if (a.cls === 'out'){ cap = 'No radar coverage here'; why.push('The predicted position lies outside every acquired swath, so radar cannot confirm it.'); }
+    else { cap = 'Too small for reliable detection'; why.push('At ' + a.L + ' m this boat is near the limit of 10 m pixels. Its absence from the radar scene says little.'); }
+    s.chip = {ais:a};
+  }
+  $('#dTitle').textContent = title; $('#dPill').innerHTML = pill;
+  $('#dKv').innerHTML = kv.map(r => '<dt>' + r[0] + '</dt><dd>' + r[1] + '</dd>').join('');
+  $('#dWhy').innerHTML = why.map(w => '<li>' + w + '</li>').join('');
+  $('#chipCap').textContent = cap; drawChip(s); $('#detailSec').scrollIntoView({block:'nearest', behavior:RM ? 'auto' : 'smooth'});
+}
+function drawChip(s){
+  const c = $('#chip'), g = c.getContext('2d'), n = c.width, img = g.createImageData(n, n), o = img.data;
+  const d = s.chip.det, rnd = mulberry32(d ? d.k * 977 + 5 : 1234), sea = .03 + (d ? .01 * Math.sin(d.k) : 0);
+  const L = d ? d.L / 10 : 0, wd = Math.max(1.4, L / 6.5), th = d ? (d.truth ? d.truth.cog : d.hdg) * rad : 0;
+  const ca = Math.sin(th), sa = Math.cos(th); // heading unit (screen: x east, y north => y down is -north)
+  const cx = n / 2, cy = n / 2;
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++){
+    let I = sea * (-Math.log(rnd() + 1e-6) - Math.log(rnd() + 1e-6)) * .5;
+    if (d){
+      const dx = x - cx, dy = y - cy, u = dx * ca - dy * sa, v = dx * sa + dy * ca; // u along heading, v across
+      const hull = Math.exp(-Math.pow(Math.abs(u) / (L / 2 + .5), 4)) * Math.exp(-Math.pow(v / wd, 2));
+      I += hull * (1.1 + .9 * rnd()) * (d.kind === 'clutter' ? .35 : 1);
+      I += .5 * Math.exp(-Math.abs(dx) / 1.1) * Math.exp(-Math.abs(dy) / 9) * (d.L > 60 ? 1 : .4) + .5 * Math.exp(-Math.abs(dy) / 1.1) * Math.exp(-Math.abs(dx) / 9) * (d.L > 60 ? 1 : .4);
+      if (d.wake){ const t = -u; if (t > L / 2 && t < L / 2 + 16 && Math.abs(v) < 1.3 + t * .05) I += .22 * Math.exp(-(t - L / 2) / 9) * (.6 + rnd()); }
+    }
+    const val = Math.min(255, Math.pow(I * 2.4, .62) * 255) | 0, i = (y * n + x) * 4; o[i] = val; o[i + 1] = val; o[i + 2] = Math.min(255, val * 1.04 + 4); o[i + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+  if (!d){ g.strokeStyle = 'rgba(185,139,255,.9)'; g.setLineDash([2, 2]); g.lineWidth = 1; g.beginPath(); g.arc(cx, cy, 6, 0, 7); g.stroke(); g.setLineDash([]); }
+}
+
+function hintUpdate(){
+  let h = '';
+  if (fly) h = 'Flying in…';
+  else if (S.done === 0) h = S.hint || 'Drag to turn the globe. Click the pulsing Baltic marker, or use the button on the right.';
+  else if (S.phase === 'scan') h = 'Sentinel-1 looks to the right of its track; each strip is a separate pass.';
+  else if (S.phase === 'det') h = 'Constant false alarm rate detector: flag pixels much brighter than their neighbourhood.';
+  else if (S.phase === 'fuse') h = 'Dead-reckoning every AIS track to the scene time and pairing with radar targets.';
+  else if (S.done === 1) h = 'Dashed outlines are the planned swaths. Pick a sea area, then acquire the scene.';
+  else if (S.done === 2) h = 'Bright dots are ships. Use the radar slider to fade between the image and the map.';
+  else if (S.done === 3) h = 'White boxes are detections. Grey boxes are wind turbines and a platform.';
+  else if (S.done >= 4) h = 'Click a marker. Red pulses are dark candidates; violet triangles are AIS tracks the radar cannot find.';
+  if ($('#hint').textContent !== h) $('#hint').textContent = h;
+}
+
+function setArea(a){
+  S.area = a; if (S.done < 1) return;
+  flyTo(() => framing(a), 1500, uiUpdate); uiUpdate();
+}
+function act(){
+  if (S.phase || fly) return;
+  if (S.done === 0){ S.done = 1; S.area = 'overview'; flyTo(() => framing('overview'), 3600, uiUpdate); uiUpdate(); }
+  else if (S.done === 1){ computeSAR(); S.phase = 'scan'; S.t0 = performance.now(); S.scanT = 0; uiUpdate(); }
+  else if (S.done === 2){ S.phase = 'det'; S.t0 = performance.now(); S.detT = 0; uiUpdate(); }
+  else if (S.done === 3){ S.phase = 'fuse'; S.t0 = performance.now(); S.fuseT = 0; uiUpdate(); }
+  else if (S.done === 4){ S.done = 1; S.scanT = S.detT = S.fuseT = 0; S.rasterOK = false; clearSel(); uiUpdate(); }
+}
+function backToGlobe(){
+  if (fly) return; S.done = 0; S.phase = null; S.scanT = S.detT = S.fuseT = 0; clearSel();
+  flyTo(() => ({lon:cam.lon, lat:cam.lat, scale:globeR}), 2400, uiUpdate);
+  const tgt = {lon:12, lat:46, scale:globeR}; const f0 = fly; f0.targetFn = () => tgt; uiUpdate();
+}
+function reroll(){
+  if (S.phase || fly) return; S.seed = Math.floor(Math.random() * 1e9); scn = genScenario(S.seed);
+  S.done = 1; S.scanT = S.detT = S.fuseT = 0; S.rasterOK = false; clearSel(); $('#stats').dataset.h = ''; uiUpdate();
+}
+
+/* ---------- pointer handling ---------- */
+let dragStart = null, moved = 0;
+function pos(e){ const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
+function pick(x, y){ let best = null, bd = 1e9; for (const h of hits){ const d = Math.hypot(h.x - x, h.y - y); if (d <= h.r && d < bd){ bd = d; best = h; } } return best; }
+cv.addEventListener('pointerdown', e => { if (fly) return; cv.setPointerCapture(e.pointerId); const [x, y] = pos(e); dragStart = {x, y, lon:cam.lon, lat:cam.lat}; moved = 0; dragging = S.done === 0; });
+cv.addEventListener('pointermove', e => {
+  const [x, y] = pos(e); inside = true;
+  if (dragStart && S.done === 0){
+    const dx = x - dragStart.x, dy = y - dragStart.y; moved = Math.max(moved, Math.hypot(dx, dy));
+    const k = 180 / (Math.PI * cam.scale) * .9; cam.lon = dragStart.lon - dx * k; cam.lat = clamp(dragStart.lat + dy * k, -75, 75);
+  }
+  const h = fly ? null : pick(x, y); S.hover = h; cv.style.cursor = h && (h.type !== 'struct' || true) ? 'pointer' : (S.done === 0 ? 'grab' : 'default');
+  const tip = $('#tip');
+  if (h){
+    let t = '';
+    if (h.type === 'aoi') t = h.ref.live ? '<b>Baltic Sea</b><br>Click to fly in' : '<b>' + h.ref.n + '</b><br>Not loaded in this demo';
+    else if (h.type === 'struct') t = '<b>Fixed structure</b><br>' + h.ref.name;
+    else if (h.type === 'det'){ const d = h.ref; t = d.cls === 'dark' ? '<b>' + d.id + '</b> dark candidate · ' + d.L + ' m' + (d.conf >= .5 ? ' · risk ' + d.risk : ' · low confidence') : '<b>' + d.ais.name + '</b><br>' + d.ais.type + ' · ' + d.L + ' m' + (d.cls === 'reid' ? '<br>back after AIS silence' : ''); }
+    else if (h.type === 'ais'){ const a = h.ref; t = '<b>' + a.name + '</b><br>' + (a.cls === 'ghost' ? 'phantom AIS · ' : 'AIS only · ') + a.L + ' m'; }
+    tip.innerHTML = t; tip.hidden = false; tip.style.left = x + 'px'; tip.style.top = y + 'px';
+  } else tip.hidden = true;
+});
+cv.addEventListener('pointerleave', () => { inside = false; $('#tip').hidden = true; });
+cv.addEventListener('pointerup', e => {
+  const [x, y] = pos(e), wasDrag = moved > 5; dragStart = null; dragging = false; if (wasDrag || fly) return;
+  const h = pick(x, y);
+  if (!h){ if (S.done >= 4) clearSel(), uiList(); return; }
+  if (h.type === 'aoi'){ if (h.ref.live) act(); else S.hint = h.ref.n + ' is not loaded. Only the Baltic scenario ships with this demo.'; }
+  else if (h.type === 'det') select('det', h.ref);
+  else if (h.type === 'ais') select('ais', h.ref);
+});
+
+/* ---------- wiring ---------- */
+$('#act').onclick = act; $('#back').onclick = backToGlobe; $('#reroll').onclick = reroll;
+document.querySelectorAll('#areas .chip').forEach(c => c.onclick = () => setArea(c.dataset.a));
+document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => { S.tab = b.dataset.t; uiList(); });
+$('#lCables').onchange = e => S.show.cables = e.target.checked; $('#lDens').onchange = e => S.show.dens = e.target.checked;
+$('#lAisOnly').onchange = e => S.show.aisOnly = e.target.checked;
+$('#lTruth').onchange = e => { S.show.truth = e.target.checked; uiStats(); if (S.sel) uiDetail(); };
+$('#lSar').oninput = e => S.show.sar = e.target.value / 100;
+window.addEventListener('resize', resize);
+if (window.ResizeObserver) new ResizeObserver(resize).observe(cv.parentElement);
+
+$('#clock').innerHTML = 'Scene time <b>05:14 UTC</b><br>Synthetic data';
+
+(async function boot(){
+  try {
+    const [a, b] = await Promise.all([fetch('land110.json').then(r => r.json()), fetch('land50.json').then(r => r.json())]);
+    land110 = a; land50 = b; buildMask(); scn = genScenario(S.seed);
+  } catch (err) { $('#hint').textContent = 'Could not load the coastline data: ' + err.message; return; }
+  resize(); cam.scale = globeR; uiUpdate(); S.ready = true;
+  window.__dw = {S, get scn(){ return scn; }, cam, act, setArea, select, genScenario};
+  requestAnimationFrame(draw);
+})();
+})();
+</script>
+</body>
+</html>
